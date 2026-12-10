@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solitaire(ish) Save Editor</title>
+<style>
+  :root{--bg:#f6f5f1;--panel:#fff;--ink:#1d1f23;--mute:#6b7078;--line:#dedbd2;--accent:#1f6f54;--accent-ink:#fff;--warn:#b4531a;--chg:#fff3c4;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  @media (prefers-color-scheme:dark){:root{--bg:#16181b;--panel:#1f2226;--ink:#e8e6e1;--mute:#9aa0a8;--line:#33373d;--accent:#4fb58c;--accent-ink:#0d1a14;--warn:#e0884f;--chg:#4a3f12}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:20px 16px 8px;max-width:1000px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:var(--mute);margin:0}
+  main{max-width:1000px;margin:0 auto;padding:8px 16px 60px}
+  .drop{border:2px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;background:var(--panel);cursor:pointer}
+  .drop.over{border-color:var(--accent)}
+  .drop b{display:block;font-size:16px;margin-bottom:4px}
+  button,select{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 12px;border-radius:8px;cursor:pointer}
+  button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+  button:disabled{opacity:.5;cursor:default}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5}
+  .bar .grow{flex:1;color:var(--mute);font-size:13px}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
+  .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 12px;white-space:nowrap}
+  .tabs button.on{border-bottom-color:var(--accent);font-weight:600}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  .card h2{font-size:15px;margin:0 0 10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px 18px}
+  .f{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .f>label,.row>label{font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+  input[type=text],input[type=number]{font:inherit;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+  input.chg{background:var(--chg)}
+  input[type=checkbox]{width:18px;height:18px}
+  .ln{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .ln input{width:120px}
+  .ln .val{font-size:12px;color:var(--mute);font-family:var(--mono)}
+  .f:has(.ln){grid-column:1/-1}
+  .note{font-size:13px;color:var(--mute);margin:6px 0 0}
+  .warn{color:var(--warn)}
+  details{border-left:2px solid var(--line);margin:4px 0 4px 6px;padding-left:10px}
+  summary{cursor:pointer;padding:3px 0}
+  summary .t{font-family:var(--mono);font-size:12px;color:var(--mute);margin-left:6px}
+  .rowf{display:grid;grid-template-columns:minmax(120px,200px) 1fr;gap:6px 10px;align-items:center;padding:2px 0}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}
+  th{position:sticky;top:48px;background:var(--panel)}
+  td input[type=number]{width:70px}
+  .hide{display:none}
+  .ok{color:var(--accent)}
+  code{font-family:var(--mono);font-size:12px}
+  @media (max-width:560px){.rowf{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Solitaire(ish) Save Editor</h1>
+  <p class="sub">Edit <code>.ld</code> save files. Everything runs in your browser; the file is never uploaded.</p>
+</header>
+<main>
+  <div id="drop" class="drop" tabindex="0">
+    <b>Drop your <code>.ld</code> save here, or click to choose one</b>
+    <span class="sub">Keep a backup of the original first.</span>
+    <input id="file" type="file" class="hide">
+  </div>
+
+  <div id="app" class="hide">
+    <div class="bar">
+      <button id="dl" class="primary">Download edited save</button>
+      <button id="reset">Discard changes</button>
+      <span class="grow" id="status"></span>
+    </div>
+    <div class="tabs" id="tabs"></div>
+    <div id="view"></div>
+  </div>
+</main>
+<script src="nrbf.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
