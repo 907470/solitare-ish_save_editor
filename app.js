@@ -325,7 +325,113 @@
     return el('div', { class: 'card' }, el('h2', {}, 'Every field in the file'), renderObject(root, -1));
   }
 
-  const TABS = [['overview', 'Overview', viewOverview], ['unlocks', 'Collection', viewUnlocks], ['decks', 'Decks', viewDecks],
+  /* ---------- run cards (edit / duplicate / remove) ---------- */
+  const cardOpts = { sync: true, pts: true };
+  const VAL = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  const ptsFor = v => v === 1 ? 25 : v >= 13 ? 15 : v >= 11 ? 10 : 5;   // observed in the sample save
+
+  const numRef = (o, name) => { const m = member(o, name); if (!m || !m.item) return null; const it = m.item; if (it.prim) return it; const r = resolve(it); return r && r.values ? r.values[0] : null; };
+
+  function flatElems(arr) {
+    const out = [];
+    arr.elems.forEach(e => {
+      if (e.t === R.Null256 || e.t === R.NullMulti) { for (let k = 0; k < e.count; k++) out.push({ t: R.Null }); }
+      else out.push(e);
+    });
+    return out;
+  }
+  function packElems(arr, flat) {
+    const out = []; let run = 0;
+    const flush = () => { if (run === 1) out.push({ t: R.Null }); else if (run > 255) out.push({ t: R.NullMulti, count: run }); else if (run > 1) out.push({ t: R.Null256, count: run }); run = 0; };
+    flat.forEach(e => { if (e.t === R.Null) run++; else { flush(); out.push(e); } });
+    flush();
+    arr.elems = out;
+    if (arr.t === R.BinaryArray) arr.lengths = [flat.length]; else arr.len = flat.length;
+  }
+
+  function cloneVal(v) {
+    if (v.prim) return { ...v };
+    if (v.t === R.MemberRef) {
+      const tgt = doc.objects.get(v.ref);
+      if (tgt && isClass(tgt) && (refCount.get(tgt.id) || 0) === 1) return cloneObj(tgt);   // owned sub-object: copy it
+      return { ...v };                                                                       // shared (e.g. strings): keep pointing at it
+    }
+    if (v.t === R.Null || v.t === R.Null256 || v.t === R.NullMulti) return { ...v };
+    if (isClass(v) || v.t === R.String || v.t === R.ArrPrim) return cloneObj(v);
+    throw new Error('Cannot copy record type ' + v.t);
+  }
+  function cloneObj(o) {
+    const id = ++maxId; let n;
+    if (isClass(o)) n = { t: R.ClassWithId, id, metaId: o.t === R.ClassWithId ? o.metaId : o.id, meta: o.meta, values: o.values.map(cloneVal) };
+    else if (o.t === R.String) n = { t: R.String, id, v: o.v };
+    else n = { t: R.ArrPrim, id, len: o.len, pt: o.pt, vals: o.vals.slice() };
+    doc.objects.set(id, n);
+    return n;
+  }
+
+  // structural edit of a List<GameCardSave>: kind 'dup' (copy of item idx, placed right after it) or 'del'
+  function editCardList(list, kind, idx) {
+    const arr = resolve(member(list, '_items').item);
+    const sizeRef = member(list, '_size').item, verRef = member(list, '_version').item;
+    const flat = flatElems(arr);
+    const items = flat.slice(0, sizeRef.v), tail = flat.slice(sizeRef.v);
+    if (kind === 'dup') {
+      const src = resolve(items[idx]);
+      const copy = cloneObj(src);
+      doc.records.splice(doc.records.length - 1, 0, copy);          // define it before MessageEnd
+      refCount.set(copy.id, 1);
+      items.splice(idx + 1, 0, { t: R.MemberRef, ref: copy.id });
+      if (tail.length) tail.pop(); else for (let k = 0; k < Math.max(3, items.length); k++) tail.push({ t: R.Null });
+    } else {
+      items.splice(idx, 1); tail.push({ t: R.Null });
+    }
+    sizeRef.v = items.length; verRef.v++;
+    packElems(arr, items.concat(tail));
+    computeMaxId(); changed(); draw();
+  }
+
+  function viewCards() {
+    const run = getObj(root, 'savedSession');
+    if (!run || !member(root, 'hasSavedSession').item.v) return el('p', {}, 'No run in progress is saved in this file.');
+    const lists = getObj(run, 'cardLists'); if (!lists) return el('p', {}, 'No card lists found.');
+    const v = el('div');
+    const syncC = el('input', { type: 'checkbox', checked: cardOpts.sync, onchange: e => { cardOpts.sync = e.target.checked; } });
+    const ptsC = el('input', { type: 'checkbox', checked: cardOpts.pts, onchange: e => { cardOpts.pts = e.target.checked; } });
+    v.append(el('div', { class: 'card' }, el('h2', {}, 'Cards in your current run'),
+      el('p', { class: 'note' }, 'Change suit/value/flags per card, or copy (⧉) or remove (✕) a card. Area 1 (52 face-down cards) looks like your run deck; the other areas look like table, slot and pack areas. Which list the game rebuilds from is not documented, so if a change doesn’t show up, apply it to both.'),
+      el('div', { class: 'ln' }, el('label', {}, syncC, ' also set the card’s original suit/value'), el('label', {}, ptsC, ' auto-update point value from rank (A=25, J/Q=10, K=15, else 5)'))));
+
+    listSlots(lists).filter(s => s.item).forEach(s => {
+      const cl = resolve(s.item); const cardsList = getObj(cl, 'cards');
+      const area = numRef(cl, 'cardAreaType').v, order = member(cl, 'order').item.v;
+      const slots = listSlots(cardsList).filter(x => x.item);
+      const t = el('table'); t.append(el('tr', {}, ['#', 'Kind', 'Special id', 'Suit', 'Rank', 'Pts', 'Lvl', 'Face up', 'Scored', ''].map(h => el('th', {}, h))));
+      slots.forEach((cs, i) => {
+        const c = resolve(cs.item); const cd = getObj(c, 'cardData');
+        const ct = numRef(c, 'cardType');
+        const g = (o, n) => numRef(o, n);
+        const ed = r => primEditor(r.pt, () => r.v, x => { r.v = x; });
+        let idCell = '–';
+        for (const n of TYPE_FIELDS) { const r = g(c, n); if (r && r.v) { idCell = el('span', { class: 'ln' }, n.replace('Type', '') + ' ', ed(r)); break; } }
+        let suitCell = '–', rankCell = '–'; const pts = g(c, 'pointValue'); const ptsI = ed(pts);
+        if (ct.v === 1 && cd) {
+          const su = g(cd, 'suit'), ra = g(cd, 'value'), isu = g(cd, 'initSuit'), ira = g(cd, 'initValue');
+          suitCell = primEditor(su.pt, () => su.v, x => { su.v = x; if (cardOpts.sync && isu) isu.v = x; });
+          const lab = el('span', { class: 'val' }, VAL[ra.v] || '');
+          const rI = primEditor(ra.pt, () => ra.v, x => { ra.v = x; lab.textContent = VAL[x] || ''; if (cardOpts.sync && ira) ira.v = x; if (cardOpts.pts) { pts.v = ptsFor(x); ptsI.value = pts.v; } });
+          rankCell = el('span', { class: 'ln' }, rI, lab);
+        }
+        t.append(el('tr', {}, el('td', {}, i), el('td', {}, ct.v), el('td', {}, idCell), el('td', {}, suitCell), el('td', {}, rankCell), el('td', {}, ptsI),
+          el('td', {}, ed(g(c, 'level'))), el('td', {}, ed(g(c, 'faceUp'))), el('td', {}, ed(g(c, 'timesScored'))),
+          el('td', {}, el('button', { title: 'Copy this card', onclick: () => editCardList(cardsList, 'dup', i) }, '⧉'),
+            el('button', { title: 'Remove this card', onclick: () => { if (confirm('Remove card #' + i + ' from this list?')) editCardList(cardsList, 'del', i); } }, '✕'))));
+      });
+      v.append(el('details', { open: area === 1 }, el('summary', {}, 'Area ' + area + ' · slot ' + order, el('span', { class: 't' }, slots.length + ' card(s)')), el('div', { class: 'card' }, t)));
+    });
+    return v;
+  }
+
+  const TABS = [['overview', 'Overview', viewOverview], ['cards', 'Run cards', viewCards], ['unlocks', 'Collection', viewUnlocks], ['decks', 'Decks', viewDecks],
     ['ach', 'Achievements', viewAchievements], ['raw', 'All fields', viewRaw]];
 
   function draw() {

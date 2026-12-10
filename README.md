@@ -9,12 +9,13 @@ You can also just open `index.html` locally.
 
 ## What you can edit
 - **Overview:** XP, rank, lifetime stats and records, current-run cash/draws/score, settings, profile metadata
+- **Run cards:** every card in the saved run: suit, rank, points, level, flags; copy or remove cards
 - **Collection:** status and "new" flag of every collection entry, with a bulk setter
 - **Decks:** unlock flags, progress, per-deck records
 - **Achievements:** count / completed flags
 - **All fields:** a tree of every value in the file
 
-Limits: values can be changed, but list entries can't be added or removed.
+Limits: collection, deck and achievement lists can't grow or shrink; run cards can be copied or removed.
 
 ## How it works
 The `.ld` files are .NET `BinaryFormatter` streams (MS-NRBF). `nrbf.js` parses them into an ordered record list
