@@ -23,11 +23,18 @@ jobs:
       - name: Build SolitaireishTweak.dylib (arm64, iOS)
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          set +e
           xcrun --sdk iphoneos clang++ -arch arm64 -isysroot "$SDK" -miphoneos-version-min=13.0 \
             -std=c++17 -fobjc-arc -O2 -dynamiclib -install_name @rpath/SolitaireishTweak.dylib \
-            -framework UIKit -framework Foundation \
+            -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
             src/entry.mm src/overlay.mm src/model.cpp src/il2cpp_api.cpp \
-            -o SolitaireishTweak.dylib
+            -o SolitaireishTweak.dylib 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            { echo '### Compiler output'; echo '```'; tail -n 40 build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=iOS build failed::$(tail -n 15 build.log | tr '\n' '|' | head -c 900)"
+            exit $rc
+          fi
           file SolitaireishTweak.dylib
           otool -L SolitaireishTweak.dylib
       - uses: actions/upload-artifact@v4
