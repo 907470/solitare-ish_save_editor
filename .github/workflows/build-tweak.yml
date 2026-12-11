@@ -1,0 +1,36 @@
+name: Build tweak dylib
+on:
+  push:
+    paths: ['tweak/**', '.github/workflows/build-tweak.yml']
+  workflow_dispatch:
+defaults:
+  run:
+    working-directory: tweak
+jobs:
+  engine-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests (fake IL2CPP runtime)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fsanitize=address,undefined \
+            -o test_model test/test_model.cpp src/model.cpp src/il2cpp_api.cpp
+          ASAN_OPTIONS=detect_leaks=0 ./test_model
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build SolitaireishTweak.dylib (arm64, iOS)
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang++ -arch arm64 -isysroot "$SDK" -miphoneos-version-min=13.0 \
+            -std=c++17 -fobjc-arc -O2 -dynamiclib -install_name @rpath/SolitaireishTweak.dylib \
+            -framework UIKit -framework Foundation \
+            src/entry.mm src/overlay.mm src/model.cpp src/il2cpp_api.cpp \
+            -o SolitaireishTweak.dylib
+          file SolitaireishTweak.dylib
+          otool -L SolitaireishTweak.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SolitaireishTweak.dylib
+          path: tweak/SolitaireishTweak.dylib
